@@ -140,4 +140,124 @@ class Task:
     def is_completed(self) -> bool:
         """Task is considered complete if all subtasks are complete."""
         return self.total_subtasks > 0 and self.completed_subtasks == self.total_subtasks
+
+
+# =========================
+#  TASK MANAGER
+# =========================
+
+class TaskManager:
+    """
+    In-memory manager for Tasks and Subtasks.
+
+    Responsibilities:
+      - Create tasks and subtasks
+      - Store them in dictionaries
+      - Provide helper methods for:
+          - listing tasks
+          - getting tasks that match a category + energy level
+          - marking subtasks complete
+
+    Later, we'll extend this to:
+      - load/save to disk (JSON or SQLite)
+      - support templates and recurrence
+      - integrate with a Sprite (XP on completion)
+    """
+
+    def __init__(self) -> None:
+        # Internal storage:
+        # We'll keep tasks in dict keyed by task.id for fast lookup.
+        self._tasks: Dict[int, Task] = {}
+
+        # Very simple in-memory ID counters
+        # In real app w persistence, these would be loaded/saved too.
+        self._next_task_id: int = 1
+        self._next_subtask_id: int = 1
+
     
+    # ---------- ID helpers ----------
+    def _generate_task_id(self) -> int:
+        task_id = self._next_task_id
+        self._next_subtask_id += 1
+        return task_id
+    
+    def _generate_subtask_id(self) -> int:
+        subtask_id = self._next_subtask_id
+        self._next_subtask_id += 1
+        return subtask_id
+    
+
+    # ---------- Creation methods ----------
+    def create_task(
+            self,
+            title: str,
+            category: Category,
+            subtask_specs: List[tuple[str, EnergyLevel]],
+    ) -> Task:
+        """
+        Create a new Task and its Subtasks in one call.
+
+        Parameters:
+          title: human-readable task title ("Clean the kitchen").
+          category: one of the Category enum values.
+          subtask_specs: list of (title, energy_level) for each subtask.
+
+        Returns:
+          The created Task object.
+        """
+        task_id = self._generate_task_id()
+
+        subtasks: List[Subtask] = []
+        for subtask_title, energy_level in subtask_specs:
+            subtask = Subtask(
+                id=self._generate_subtask_id(),
+                title=subtask_title,
+                energy_level=energy_level,
+                completed=False,
+            )
+            subtasks.append(subtask)
+
+        task = Task(
+            id=task_id,
+            title=title,
+            category=category,
+            subtasks=subtasks,
+        )
+        self._tasks[task_id] = task
+        return task
+    
+
+    # ---------- Query methods ----------
+    def get_task(self, task_id:int) -> Optional[Task]:
+        """Return Task by ID, or None if doesn't exist."""
+        return self._tasks.get(task_id)
+    
+    def list_tasks(self, category:Optional[Category] = None, include_completed: bool = True,) -> List[Task]:
+        """
+        Return tasks, optionally filtered by category and completion status.
+
+        Parameters:
+          category:
+            - if None, include all categories.
+            - if a Category enum value, filter to that category only.
+          include_completed:
+            - if True (default), include tasks that are fully completed.
+            - if False, return only tasks that are not fully completed.
+        """
+        results = list(self._tasks.values())
+
+        if category is not None:
+            results = [
+                t for t in results
+                if t.category == category
+            ]
+        
+        if not include_completed:
+            results = [
+                t for t in results
+                if not t.is_completed
+            ]
+        
+        # Sort by category then title, etc.
+        results.sort(key=lambda t: (t.category.value, t.title.lower()))
+        return results
