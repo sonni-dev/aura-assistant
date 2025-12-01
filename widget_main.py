@@ -250,3 +250,139 @@ class AuraTaskWidget(QtWidgets.QWidget):
                 color: rgba(220, 225, 255, 0.9);
             }
         """)
+    
+    def _connect_signals(self):
+        """Connect button clicks to their handlers."""
+        self.low_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.LOW))
+        self.med_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.MEDIUM))
+        self.high_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.HIGH))
+    
+    def _create_demo_tasks(self):
+        """
+        For now, create a couple of demo tasks in the TaskManager.
+
+        Later:
+        - we'll load real data from JSON/SQLite
+        - you'll have a UI to add/edit tasks
+        """
+        # Classic example: Clean the kitchen
+        self.manager.create_task(
+            title="Clean the kitchen",
+            category=Category.CLEANING,
+            subtask_specs=[
+                ("Load dishwasher", EnergyLevel.LOW),
+                ("Wipe counters", EnergyLevel.LOW),
+                ("Take out trash", EnergyLevel.LOW),
+                ("Sweep floor", EnergyLevel.MEDIUM),
+                ("Wipe down stove", EnergyLevel.MEDIUM),
+                ("Unload dishwasher", EnergyLevel.HIGH),
+                ("Mop floor", EnergyLevel.HIGH),
+            ],
+        )
+
+        # Another example: Coding / Personal Projects
+        self.manager.create_task(
+            title="Work on coding project",
+            category=Category.CODING,
+            subtask_specs=[
+                ("Open project and review TODO list", EnergyLevel.LOW),
+                ("Fix one small bug or refactor a tiny function", EnergyLevel.LOW),
+                ("Write tests for new code", EnergyLevel.MEDIUM),
+                ("Implement a new feature or module", EnergyLevel.HIGH),
+            ],
+        )
+    
+
+    # ---------------------------
+    # Window behavior
+    # ---------------------------
+
+    def set_energy(self, energy: EnergyLevel):
+        """
+        Called when you click Low/Med/High.
+
+        - Updates the current energy level.
+        - Updates button checked states.
+        - Refreshes the task + subtasks view.
+        """
+        self.current_energy = energy
+
+        self.low_btn.setChecked(energy == EnergyLevel.LOW)
+        self.med_btn.setChecked(energy == EnergyLevel.MEDIUM)
+        self.high_btn.setChecked(energy == EnergyLevel.HIGH)
+
+        self.refresh_task_view()
+    
+    def refresh_task_view(self):
+        """
+        Update the widget to show the best task for the current energy level.
+
+        Flow:
+          - Ask TaskManager for best_task_for_energy(...)
+          - Update title, category, progress bar
+          - Rebuild the subtask checkbox list
+          - Update sprite info (level/XP)
+        """
+        # Find suitable task for this energy level
+        self.current_task = self.manager.find_best_task_for_energy(self.current_energy)
+
+        # Clear previous subtasks UI
+        self._clear_subtasks()
+
+        if self.current_task is None:
+            # Nothing to show
+            self.title_label.setText("No tasks")
+            self.category_label.setText("")
+            self.progress_bar.setValue(0)
+            self.sprite_message_label.setText("You're all caught up for this energy level. ✨")
+        else:
+            # Show task info
+            self.title_label.setText(self.current_task.title)
+            self.category_label.setText(self.current_task.category.value)
+
+            # Progress bar (0-100)
+            progress_percent = int(self.current_task.progress_ratio * 100)
+            self.progress_bar.setValue(progress_percent)
+
+            # Build checkboxes for each visible subtask
+            visible_subtasks = self.current_task.visible_subtasks_for_energy(self.current_energy)
+
+            for subtask in visible_subtasks:
+                checkbox = QtWidgets.QCheckBox(subtask.title)
+                checkbox.setChecked(subtask.completed)
+
+                # Store mapping so we know which subtask this checkbox relates to
+                self.checkbox_to_subtask_id[checkbox] = subtask.id
+
+                # When state changes, handle completion/reset
+                checkbox.stateChanged.connect(
+                    lambda state, cb=checkbox: self.on_subtask_checkbox_changed(cb, state)
+                )
+
+                self.subtasks_layout.addWidget(checkbox)
+
+            # Add a stretch so checkboxes stay at top
+            self.subtasks_layout.addStretch()
+
+            # Clear sprite message by default until you act
+            self.sprite_message_label.setText("")
+
+        # Update sprite level/XP labels regardless
+        self._update_sprite_labels()
+    
+    def _clear_subtasks(self):
+        """Remove all checkbox widgets from subtasks area."""
+        # Remove all widgets from the layout
+        while self.subtasks_layout.count():
+            item = self.subtasks_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        
+        self.checkbox_to_subtask_id.clear()
+    
+    def _update_sprite_labels(self):
+        """Refresh the labels showing sprite level and XP."""
+        sprite = self.manager.sprite
+        self.sprite_level_label.setText(f"Lvl {sprite.level}")
+        self.sprite_xp_label.setText(f"XP {sprite.xp}/{sprite.xp_for_next_level}")
