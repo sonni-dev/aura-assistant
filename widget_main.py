@@ -443,3 +443,28 @@ class AuraTaskWidget(QtWidgets.QWidget):
             if self.current_task is not None:
                 progress_percent = int(self.current_task.progress_ratio * 100)
                 self.progress_bar.setValue(progress_percent)
+    
+
+    # ---------------------------
+    # Drag-to-move behavior
+    # ---------------------------
+
+    def mousePressEvent(self, event: QtGui.QMouseEvent):
+        """
+        Allow the user to drag the window around by clicking anywhere.
+
+        We just remember where the mouse was when pressed.
+        """
+        if event.button() == QtCore.Qt.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint()
+            event.accept()
+    
+    def mouseMoveEvent(self, event: QtGui.QMouseEvent):
+        """
+        Update the window position as the mouse moves while holding left button.
+        """
+        if hasattr(self, "_drag_pos") and event.buttons() & QtCore.Qt.LeftButton:
+            diff = event.globalPosition().toPoint() - self._drag_pos
+            self.move(self.pos() + diff)
+            self._drag_pos = event.globalPosition().toPoint()
+            event.accept()
