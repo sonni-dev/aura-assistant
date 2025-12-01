@@ -339,3 +339,63 @@ class TaskManager:
                 return True
         
         return False
+
+
+# =========================
+#  QUICK DEMO USAGE
+# =========================
+
+if __name__ == "__main__":
+    """
+    This block only runs if you execute this file directly:
+
+        python core_models.py
+
+    It's a tiny sanity check showing how to:
+      - create a "Clean the kitchen" task
+      - grab it
+      - view subtasks for a given energy level
+      - mark a subtask complete
+    """
+    manager = TaskManager()
+
+    # Define your Clean the kitchen task with subtasks & energy levels
+    kitchen_task = manager.create_task(
+        title="Clean the kitchen",
+        category=Category.CLEANING,
+        subtask_specs=[
+            # LOW energy subtasks (minimum version)
+            ("Load dishwasher", EnergyLevel.LOW),
+            ("Wipe counters", EnergyLevel.LOW),
+            ("Take out trash", EnergyLevel.LOW),
+
+            # MEDIUM energy subtasks (add on top of LOW)
+            ("Sweep floor", EnergyLevel.MEDIUM),
+            ("Wipe down stove", EnergyLevel.MEDIUM),
+
+            # HIGH energy subtasks (add on top of LOW + MED)
+            ("Unload dishwasher", EnergyLevel.HIGH),
+            ("Mop floor", EnergyLevel.HIGH),
+        ],
+    )
+
+    # Example: you're currently at LOW energy
+    current_energy = EnergyLevel.LOW
+    visible = kitchen_task.visible_subtasks_for_energy(current_energy)
+
+    print(f"Current energy: {current_energy.name}")
+    print("Visible subtasks:")
+    for s in visible:
+        print(f"  - [{ 'x' if s.completed else ' ' }] {s.title}")
+
+    # Mark the first visible subtask as complete
+    if visible:
+        first_subtask = visible[0]
+        manager.complete_subtask(task_id=kitchen_task.id, subtask_id=first_subtask.id)
+
+    print("\nAfter completing one subtask:")
+    for s in kitchen_task.visible_subtasks_for_energy(current_energy):
+        print(f"  - [{ 'x' if s.completed else ' ' }] {s.title}")
+
+    print(f"\nTask progress: {kitchen_task.completed_subtasks}/{kitchen_task.total_subtasks} "
+          f"({kitchen_task.progress_ratio*100:.0f}%)")
