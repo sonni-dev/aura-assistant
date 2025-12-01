@@ -386,3 +386,60 @@ class AuraTaskWidget(QtWidgets.QWidget):
         sprite = self.manager.sprite
         self.sprite_level_label.setText(f"Lvl {sprite.level}")
         self.sprite_xp_label.setText(f"XP {sprite.xp}/{sprite.xp_for_next_level}")
+    
+
+    # ---------------------------
+    # Subtask checkbox handling
+    # ---------------------------
+
+    def on_subtask_checkbox_changed(self, checkbox: QtWidgets.QCheckBox, state: int):
+        """
+        Called whenever a subtask checkbox is toggled.
+
+        - If checked: mark subtask complete and apply XP.
+        - If unchecked: reset subtask completion (no XP taken away).
+        """
+
+        if self.current_task is None:
+            return
+        
+        subtask_id = self.checkbox_to_subtask_id.get(checkbox)
+        if subtask_id is None:
+            return
+        
+        # QT uses 0 = unchecked, 2 = checked
+        is_checked = (state == QtCore.Qt.Checked)
+
+        if is_checked:
+            # Complete the subtask and apply xp + get sprite reward
+            reward = self.manager.complete_subtask(
+                task_id=self.current_task.id,
+                subtask_id=subtask_id,
+                energy=self.current_energy,
+            )
+            # Update sprite labels & progress bar
+            self._update_sprite_labels()
+
+            if reward is not None:
+                # Show the encouragement message from the sprite
+                self.sprite_message_label.setText(reward.message)
+            
+            # Progress for this task may have changed
+            progress_percent = int(self.current_task.progress_ratio * 100)
+            self.progress_bar.setValue(progress_percent)
+
+            # If this task is now fully completed, may want to auto-refresh
+            # to pick a new best task for this energy level
+            if self.current_task.is_completed:
+                self.refresh_task_view()
+        
+        else:
+            # Un-complete the subtask (visual only, no XP changes)
+            self.manager.reset_subtask(
+                task_id=self.current_task.id,
+                subtask_id=subtask_id,
+            )
+            # Update progress bar
+            if self.current_task is not None:
+                progress_percent = int(self.current_task.progress_ratio * 100)
+                self.progress_bar.setValue(progress_percent)
