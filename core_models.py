@@ -261,3 +261,81 @@ class TaskManager:
         # Sort by category then title, etc.
         results.sort(key=lambda t: (t.category.value, t.title.lower()))
         return results
+
+    def find_best_task_for_energy(self, energy: EnergyLevel, category: Optional[Category] = None,) -> Optional[Task]:
+        """
+        Very simple "what should I do now?" helper.
+
+        For now, the rule is:
+          - Filter tasks by category (if provided) and not fully completed.
+          - From those, pick the one with:
+              - at least one visible subtask that isn't completed yet
+              - smallest number of remaining visible subtasks (tiny wins first)
+
+        Can replace this later with smarter logic
+        (e.g., priority, due dates, streaks).
+        """
+        candidates = self.list_tasks(
+            category=category,
+            include_completed=False,
+        )
+
+        best_task: Optional[Task] = None
+        best_remaining = None
+
+        for task in candidates:
+            visible_subtasks = task.visible_subtasks_for_energy(energy)
+            remaining = sum(not s.completed for s in visible_subtasks)
+
+            # If there are no visible subtasks left (for this energy), skip
+            if remaining == 0:
+                continue
+
+            if best_task is None or remaining < best_remaining:
+                best_task = task
+                best_remaining = remaining
+
+        return best_task
+    
+
+    # ---------- Mutation methods (dopamine section) ----------
+    def complete_subtask(self, task_id: int, subtask_id: int) -> bool:
+        """
+        Mark a specific subtask as complete.
+
+        Returns:
+          True if the subtask was found and marked complete.
+          False if task or subtask not found.
+
+        This is where we'd also:
+          - award XP to your sprite
+          - log the completion time
+          - trigger encouragement messages
+        """
+        task = self.get_task(task_id)
+        if task is None:
+            return False
+        
+        for subtask in task.subtasks:
+            if subtask.id == subtask_id:
+                subtask.completed = True
+                return True
+        
+        return False
+    
+    def reset_subtask(self, task_id: int, subtask_id: int) -> bool:
+        """
+        Un-complete a subtask (in case clicked it by accident).
+
+        Same return semantics as complete_subtask().
+        """
+        task = self.get_task(task_id)
+        if task is None:
+            return False
+        
+        for subtask in task.subtasks:
+            if subtask.id == subtask_id:
+                subtask.completed = False
+                return True
+        
+        return False
