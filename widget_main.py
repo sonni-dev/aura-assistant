@@ -3,19 +3,17 @@ widget_main.py
 
 First desktop HUD widget for energy-based task manager.
 
-What this does:
-- Creates a small always-on-top window with a glassy card.
-- Lets you switch energy level (Low / Med / High).
+- Small always-on-top window with a glassy card.
+- Energy selector (Low / Med / High).
 - Shows ONE "best" task for that energy level.
-- Lists that task's visible subtasks as checkboxes.
-- When you tick a subtask:
-    - It calls TaskManager.complete_subtask(...)
-    - Updates progress
+- Lists visible subtasks as checkboxes.
+- Completing a subtask:
+    - Calls TaskManager.complete_subtask(...)
+    - Updates progress bar
     - Updates sprite level/XP
-    - Shows the sprite's encouragement message
+    - Shows sprite's encouragement message
 
-This assumes:
-    core_models_and_sprite.py is in the same folder.
+Depends on: core_models_and_sprite.py (same folder)
 """
 
 import sys
@@ -32,6 +30,7 @@ from core_w_sprite import (
     Subtask,
 )
 
+
 class AuraTaskWidget(QtWidgets.QWidget):
     """
     Main widget window.
@@ -47,35 +46,37 @@ class AuraTaskWidget(QtWidgets.QWidget):
         # Backend brain: tasks + sprite XP/rewards
         self.manager = TaskManager()
 
-        # Currently selected energy level for the view
+        # Current energy level for the view
         self.current_energy: EnergyLevel = EnergyLevel.LOW
 
-        # Task currently being displayed in widget
+        # Task currently being displayed
         self.current_task: Task | None = None
 
-        # Keep track of checkbox widgets so we know which subtask they represent
-        # key: QCheckBox -> value: Subtask id
+        # Map each QCheckBox -> subtask.id
         self.checkbox_to_subtask_id: Dict[QtWidgets.QCheckBox, int] = {}
 
-        # Create some demo tasks for now (load real ones later)
+        # Demo data for now
         self._create_demo_tasks()
 
-        # Set up window + UI
+        # Window + UI
         self._init_window()
         self._init_ui()
         self._connect_signals()
 
-        # Populate UI for first time
+        # Allow dragging by clicking anywhere (we use an event filter)
+        self.installEventFilter(self)
+        self._drag_pos: QtCore.QPoint | None = None
+
+        # First render
         self.refresh_task_view()
-    
 
     # ---------------------------
     # Setup helpers
     # ---------------------------
 
     def _init_window(self):
-        """Configure top-level window: size, flags, translucent background."""
-        # Make it small, always on top, borderless widget-like window
+        """Configure the top-level window: size, flags, translucent background."""
+        # Make it a small, always-on-top, borderless "widget-like" window
         self.setWindowFlags(
             QtCore.Qt.FramelessWindowHint
             | QtCore.Qt.WindowStaysOnTopHint
@@ -95,13 +96,11 @@ class AuraTaskWidget(QtWidgets.QWidget):
         self.move(x, y)
 
     def _init_ui(self):
-        """Build all UI elements and layouts."""
-
-        # Outer layout is on the transparent window itself
+        """Build all UI widgets and layouts."""
         outer_layout = QtWidgets.QVBoxLayout(self)
         outer_layout.setContentsMargins(12, 12, 12, 12)
 
-        # "Card" is the rounded rectangle glass panel inside the window
+        # Glass card
         self.card = QtWidgets.QFrame()
         self.card.setObjectName("card")
 
@@ -109,7 +108,7 @@ class AuraTaskWidget(QtWidgets.QWidget):
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(8)
 
-        # --- Header: task title + category ---
+        # --- Header: title + category ---
         self.title_label = QtWidgets.QLabel("No task")
         self.title_label.setObjectName("title_label")
 
@@ -139,28 +138,26 @@ class AuraTaskWidget(QtWidgets.QWidget):
         energy_layout.addWidget(self.med_btn)
         energy_layout.addWidget(self.high_btn)
 
-        # --- Progress bar for current task ---
+        # --- Progress bar ---
         self.progress_bar = QtWidgets.QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setObjectName("progress_bar")
 
-        # --- Subtask area ---
-        # We'll add a vertical layout that holds checkboxes for subtasks
+        # --- Subtasks area (scrollable) ---
         self.subtasks_container = QtWidgets.QWidget()
         self.subtasks_layout = QtWidgets.QVBoxLayout(self.subtasks_container)
         self.subtasks_layout.setContentsMargins(0, 0, 0, 0)
         self.subtasks_layout.setSpacing(4)
 
-        # Put the subtask container inside a scroll area in case there are many subtasks
         self.subtasks_scroll = QtWidgets.QScrollArea()
         self.subtasks_scroll.setWidgetResizable(True)
         self.subtasks_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         self.subtasks_scroll.setWidget(self.subtasks_container)
         self.subtasks_scroll.setObjectName("subtasks_scroll")
 
-        # --- Sprite info area (level, XP, message) ---
+        # --- Sprite info ---
         sprite_layout = QtWidgets.QVBoxLayout()
         sprite_layout.setSpacing(2)
 
@@ -179,7 +176,7 @@ class AuraTaskWidget(QtWidgets.QWidget):
         sprite_layout.addWidget(self.sprite_xp_label)
         sprite_layout.addWidget(self.sprite_message_label)
 
-        # --- Add all sections to card ---
+        # --- Assemble card ---
         card_layout.addLayout(header_layout)
         card_layout.addLayout(energy_layout)
         card_layout.addWidget(self.progress_bar)
@@ -188,7 +185,7 @@ class AuraTaskWidget(QtWidgets.QWidget):
 
         outer_layout.addWidget(self.card)
 
-        # --- Style: glassy dark HUD vibe ---
+        # --- Style: glassy dark HUD vibe + clearer checkbox ---
         self.setStyleSheet("""
             QWidget {
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -196,7 +193,7 @@ class AuraTaskWidget(QtWidgets.QWidget):
                 font-size: 11px;
             }
             #card {
-                background-color: rgba(12, 18, 32, 220); /* dark glass */
+                background-color: rgba(12, 18, 32, 220);
                 border-radius: 16px;
                 border: 1px solid rgba(255, 255, 255, 0.18);
             }
@@ -232,6 +229,19 @@ class AuraTaskWidget(QtWidgets.QWidget):
             QCheckBox {
                 spacing: 6px;
             }
+            /* Make the checkbox indicator more visible */
+            QCheckBox::indicator {
+                width: 14px;
+                height: 14px;
+                border-radius: 3px;
+                border: 1px solid rgba(255, 255, 255, 0.7);
+                background: transparent;
+            }
+            QCheckBox::indicator:checked {
+                border: none;
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                                            stop:0 #00f0ff, stop:1 #7b5cff);
+            }
             #progress_bar {
                 border-radius: 999px;
                 background: rgba(255,255,255,0.06);
@@ -250,13 +260,13 @@ class AuraTaskWidget(QtWidgets.QWidget):
                 color: rgba(220, 225, 255, 0.9);
             }
         """)
-    
+
     def _connect_signals(self):
-        """Connect button clicks to their handlers."""
+        """Wire up buttons to handlers."""
         self.low_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.LOW))
         self.med_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.MEDIUM))
         self.high_btn.clicked.connect(lambda: self.set_energy(EnergyLevel.HIGH))
-    
+
     def _create_demo_tasks(self):
         """
         For now, create a couple of demo tasks in the TaskManager.
@@ -286,24 +296,19 @@ class AuraTaskWidget(QtWidgets.QWidget):
             category=Category.CODING,
             subtask_specs=[
                 ("Open project and review TODO list", EnergyLevel.LOW),
-                ("Fix one small bug or refactor a tiny function", EnergyLevel.LOW),
+                ("Fix one tiny bug or refactor a small function", EnergyLevel.LOW),
                 ("Write tests for new code", EnergyLevel.MEDIUM),
                 ("Implement a new feature or module", EnergyLevel.HIGH),
             ],
         )
-    
 
     # ---------------------------
-    # Window behavior
+    # Behavior
     # ---------------------------
 
     def set_energy(self, energy: EnergyLevel):
         """
-        Called when you click Low/Med/High.
-
-        - Updates the current energy level.
-        - Updates button checked states.
-        - Refreshes the task + subtasks view.
+        Update energy mode (Low / Med / High) and refresh view.
         """
         self.current_energy = energy
 
@@ -312,16 +317,14 @@ class AuraTaskWidget(QtWidgets.QWidget):
         self.high_btn.setChecked(energy == EnergyLevel.HIGH)
 
         self.refresh_task_view()
-    
+
     def refresh_task_view(self):
         """
-        Update the widget to show the best task for the current energy level.
-
-        Flow:
-          - Ask TaskManager for best_task_for_energy(...)
-          - Update title, category, progress bar
-          - Rebuild the subtask checkbox list
-          - Update sprite info (level/XP)
+        Show the best task for the current energy level:
+        - Ask TaskManager for best task.
+        - Update labels, progress.
+        - Rebuild subtask list.
+        - Refresh sprite labels.
         """
         # Find suitable task for this energy level
         self.current_task = self.manager.find_best_task_for_energy(self.current_energy)
@@ -334,7 +337,9 @@ class AuraTaskWidget(QtWidgets.QWidget):
             self.title_label.setText("No tasks")
             self.category_label.setText("")
             self.progress_bar.setValue(0)
-            self.sprite_message_label.setText("You're all caught up for this energy level. ✨")
+            self.sprite_message_label.setText(
+                "You're all caught up for this energy level. ✨"
+            )
         else:
             # Show task info
             self.title_label.setText(self.current_task.title)
@@ -351,17 +356,17 @@ class AuraTaskWidget(QtWidgets.QWidget):
                 checkbox = QtWidgets.QCheckBox(subtask.title)
                 checkbox.setChecked(subtask.completed)
 
-                # Store mapping so we know which subtask this checkbox relates to
+                # Track which Subtask this checkbox is for
                 self.checkbox_to_subtask_id[checkbox] = subtask.id
 
-                # When state changes, handle completion/reset
+                # Use cb=checkbox to capture the specific widget in the lambda
                 checkbox.stateChanged.connect(
                     lambda state, cb=checkbox: self.on_subtask_checkbox_changed(cb, state)
                 )
 
                 self.subtasks_layout.addWidget(checkbox)
 
-            # Add a stretch so checkboxes stay at top
+            # Keep checkboxes at top
             self.subtasks_layout.addStretch()
 
             # Clear sprite message by default until you act
@@ -386,23 +391,21 @@ class AuraTaskWidget(QtWidgets.QWidget):
         sprite = self.manager.sprite
         self.sprite_level_label.setText(f"Lvl {sprite.level}")
         self.sprite_xp_label.setText(f"XP {sprite.xp}/{sprite.xp_for_next_level}")
-    
 
     # ---------------------------
-    # Subtask checkbox handling
+    # Subtask checkbox handler
     # ---------------------------
 
     def on_subtask_checkbox_changed(self, checkbox: QtWidgets.QCheckBox, state: int):
         """
-        Called whenever a subtask checkbox is toggled.
+        Called whenever a checkbox is toggled.
 
-        - If checked: mark subtask complete and apply XP.
-        - If unchecked: reset subtask completion (no XP taken away).
+        - If checked: complete subtask, gain XP, show message.
+        - If unchecked: just reset the subtask (no XP removed).
         """
-
         if self.current_task is None:
             return
-        
+
         subtask_id = self.checkbox_to_subtask_id.get(checkbox)
         if subtask_id is None:
             return
@@ -411,30 +414,30 @@ class AuraTaskWidget(QtWidgets.QWidget):
         is_checked = (state == QtCore.Qt.Checked)
 
         if is_checked:
-            # Complete the subtask and apply xp + get sprite reward
+            # Call TaskManager to apply logic + XP
             reward = self.manager.complete_subtask(
                 task_id=self.current_task.id,
                 subtask_id=subtask_id,
                 energy=self.current_energy,
             )
-            # Update sprite labels & progress bar
+
+            # Update UI related to sprite + progress
             self._update_sprite_labels()
 
             if reward is not None:
-                # Show the encouragement message from the sprite
+                # Show sprite encouragement
                 self.sprite_message_label.setText(reward.message)
-            
-            # Progress for this task may have changed
+
+            # Update progress bar for this task
             progress_percent = int(self.current_task.progress_ratio * 100)
             self.progress_bar.setValue(progress_percent)
 
-            # If this task is now fully completed, may want to auto-refresh
-            # to pick a new best task for this energy level
+            # If this task is fully completed, auto-refresh to a new one
             if self.current_task.is_completed:
                 self.refresh_task_view()
-        
+
         else:
-            # Un-complete the subtask (visual only, no XP changes)
+            # Un-complete the subtask (visual only, no XP removal)
             self.manager.reset_subtask(
                 task_id=self.current_task.id,
                 subtask_id=subtask_id,
@@ -443,28 +446,46 @@ class AuraTaskWidget(QtWidgets.QWidget):
             if self.current_task is not None:
                 progress_percent = int(self.current_task.progress_ratio * 100)
                 self.progress_bar.setValue(progress_percent)
-    
 
     # ---------------------------
-    # Drag-to-move behavior
+    # Drag-to-move via eventFilter
     # ---------------------------
 
-    def mousePressEvent(self, event: QtGui.QMouseEvent):
+    def eventFilter(self, obj, event):
         """
-        Allow the user to drag the window around by clicking anywhere.
+        Global event filter for the widget and its children.
 
-        We just remember where the mouse was when pressed.
+        This lets you drag the window by clicking *anywhere*, including on
+        child widgets (labels, empty card area, etc.).
+
+        We keep the handling light and always return False so the original
+        widgets still get their events too (buttons, checkboxes still work).
         """
-        if event.button() == QtCore.Qt.LeftButton:
-            self._drag_pos = event.globalPosition().toPoint()
-            event.accept()
-    
-    def mouseMoveEvent(self, event: QtGui.QMouseEvent):
-        """
-        Update the window position as the mouse moves while holding left button.
-        """
-        if hasattr(self, "_drag_pos") and event.buttons() & QtCore.Qt.LeftButton:
-            diff = event.globalPosition().toPoint() - self._drag_pos
-            self.move(self.pos() + diff)
-            self._drag_pos = event.globalPosition().toPoint()
-            event.accept()
+        if event.type() == QtCore.QEvent.MouseButtonPress and event.button() == QtCore.Qt.LeftButton:
+            # Save starting global position of mouse
+            self._drag_pos = event.globalPos()
+        elif event.type() == QtCore.QEvent.MouseMove and event.buttons() & QtCore.Qt.LeftButton:
+            if self._drag_pos is not None:
+                # Compute delta and move window by that amount
+                delta = event.globalPos() - self._drag_pos
+                self.move(self.pos() + delta)
+                self._drag_pos = event.globalPos()
+        elif event.type() == QtCore.QEvent.MouseButtonRelease and event.button() == QtCore.Qt.LeftButton:
+            self._drag_pos = None
+
+        # Return False so normal processing still happens
+        return super().eventFilter(obj, event)
+
+
+def main():
+    """Standard Qt app entrypoint."""
+    app = QtWidgets.QApplication(sys.argv)
+
+    widget = AuraTaskWidget()
+    widget.show()
+
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
